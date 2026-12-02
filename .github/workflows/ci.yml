@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  smoke:
+    # The real input, LANL's auth.txt.gz, is behind a registration form, so CI
+    # cannot reproduce the study. It can still prove the code runs: the tests
+    # build a synthetic dataset in the real schema and push it through
+    # aggregate -> audit -> plots, then check the output has the same sections
+    # as the committed results/audit.json.
+    #
+    # The numbers from that run are meaningless — the data is random. What the
+    # job catches is a pipeline that has stopped working, which would
+    # otherwise only surface the next time someone had the real data to hand.
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - run: pytest -v
+
+      - name: Committed results must be untouched
+        # audit.py and plots.py write to a relative results/ directory. The
+        # tests run in a temp directory for that reason; this makes sure they
+        # actually did.
+        run: |
+          if ! git diff --quiet -- results/; then
+            echo "::error::a test wrote into the committed results/ directory"
+            git --no-pager diff --stat -- results/
+            exit 1
+          fi
+          echo "results/ untouched"
